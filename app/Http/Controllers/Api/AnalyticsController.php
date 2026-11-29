@@ -111,6 +111,7 @@ class AnalyticsController extends Controller
             ],
             'summary' => $summary + [
                 'orders'          => $orderCount,
+                'add_to_bag'      => PageView::whereBetween('created_at', $window)->where('event', 'add_to_bag')->count(),
                 'revenue'         => round((float) (clone $orders)->sum('total_amount'), 2),
                 'conversion_rate' => $summary['sessions'] > 0 ? round($orderCount / $summary['sessions'] * 100, 1) : 0,
             ],
@@ -226,7 +227,10 @@ class AnalyticsController extends Controller
         $from = Carbon::createFromFormat('Y-m-d', $request->query('from'), self::TZ)->startOfDay();
         $to = Carbon::createFromFormat('Y-m-d', $request->query('to'), self::TZ)->endOfDay();
 
-        return [$from, $to, $from->diffInDays($to) > 92 ? 'month' : 'day'];
+        // One day is charted by the hour; up to about three months by the day; longer by the month
+        $bucket = $from->isSameDay($to) ? 'hour' : ($from->diffInDays($to) > 92 ? 'month' : 'day');
+
+        return [$from, $to, $bucket];
     }
 
     /** Ordered chart buckets: key => label */
