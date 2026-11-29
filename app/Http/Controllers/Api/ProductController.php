@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\Category;
 use App\Support\MediaStorage;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 
@@ -202,6 +203,28 @@ class ProductController extends Controller
         }
 
         return response()->json($product->load(['category', 'categories', 'attributes.values.links.attribute']), 201);
+    }
+
+    /**
+     * Dashboard → Shop Top Picks: the picks in their new order (first = shown first). Products
+     * listed get places 1, 2, 3…; every other product loses its place. One call per change.
+     */
+    public function saveShopTopPicks(Request $request)
+    {
+        $validated = $request->validate([
+            'ids'   => 'present|array|max:999',
+            'ids.*' => 'integer|distinct|exists:products,id',
+        ]);
+        $ids = array_values(array_map('intval', $validated['ids']));
+
+        DB::transaction(function () use ($ids) {
+            Product::whereNotNull('shop_position')->whereNotIn('id', $ids)->update(['shop_position' => null]);
+            foreach ($ids as $i => $id) {
+                Product::whereKey($id)->update(['shop_position' => $i + 1]);
+            }
+        });
+
+        return response()->json(['ids' => $ids]);
     }
 
     public function update(Request $request, Product $product)

@@ -82,6 +82,8 @@ Route::middleware('auth:sanctum')->group(function () {
     // Products Write/Edit
     Route::post('/products', [ProductController::class, 'store']);
     Route::put('/products/{product}', [ProductController::class, 'update']);
+    // Dashboard → Shop Top Picks: save the picks' order in one go
+    Route::put('/shop-top-picks', [ProductController::class, 'saveShopTopPicks']);
     Route::delete('/products/{product}', [ProductController::class, 'destroy']);
     Route::post('/products/bulk-import', [ProductController::class, 'bulkImport']);
 

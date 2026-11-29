@@ -53,10 +53,16 @@ class OrderController extends Controller
             $total += $line['price'] * $line['quantity'];
         }
 
-        // Only a photo uploaded through uploadReference() can be attached
+        // The reference photo: one the customer uploaded through uploadReference(), or one of
+        // the photos of a product in this order (chosen in the bag). Any other link is dropped.
         $reference = $validated['reference_image'] ?? null;
-        if ($reference && !str_starts_with($reference, MediaStorage::url('references/'))) {
-            $reference = null;
+        if ($reference && !$this->isUploadedReference($reference)) {
+            $orderPhotos = Product::whereIn('id', array_column($items, 'product_id'))->get(['image', 'images'])
+                ->flatMap(fn ($p) => array_merge([$p->image], is_array($p->images) ? $p->images : []))
+                ->filter()->values()->all();
+            if (!in_array($reference, $orderPhotos, true)) {
+                $reference = null;
+            }
         }
 
         $order = Order::create([
@@ -80,7 +86,11 @@ class OrderController extends Controller
      */
     public function uploadReference(Request $request)
     {
-        $request->validate(['image' => 'required|file|image|max:15360']);
+        $request->validate(['image' => 'required|file|image|max:15360'], [
+            'image.required' => 'Please choose a photo.',
+            'image.image'    => 'That file is not a photo. Please choose a JPG, PNG or WebP image.',
+            'image.max'      => 'That photo is too large (over 15 MB).',
+        ]);
 
         $webp = MediaStorage::webpFromUpload($request->file('image')->getRealPath());
         if ($webp === null) {
@@ -88,6 +98,12 @@ class OrderController extends Controller
         }
 
         return response()->json(['url' => MediaStorage::store($webp, 'references/', 'webp')], 201);
+    }
+
+    /** A photo a customer uploaded through uploadReference() */
+    private function isUploadedReference(?string $url): bool
+    {
+        return is_string($url) && $url !== '' && str_starts_with($url, MediaStorage::url('references/'));
     }
 
     /**
@@ -145,9 +161,11 @@ class OrderController extends Controller
             }
         }
 
-        // The photo the customer had selected, if it is one of this product's photos
+        // The photo the customer had selected: one of this product's photos, or their own photo
+        // uploaded through uploadReference(); otherwise the product's main photo
         $photos = array_values(array_filter(array_merge([$product->image], is_array($product->images) ? $product->images : [])));
-        $image = in_array($item['image'] ?? null, $photos, true) ? $item['image'] : (string) ($photos[0] ?? '');
+        $picked = $item['image'] ?? null;
+        $image = in_array($picked, $photos, true) || $this->isUploadedReference($picked) ? $picked : (string) ($photos[0] ?? '');
         // "Contact for details" on a festive Hidden item: no price shown, the shop quotes it
         // over WhatsApp. Only honoured for products the admin actually set to Hidden.
         $priceOnRequest = $product->is_festive_hidden && !empty($item['price_on_request']);
