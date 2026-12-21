@@ -142,6 +142,11 @@ class OrderController extends Controller
                 return "The options chosen for \"{$product->title}\" have changed. Please remove it and add it to your bag again.";
             }
             [$attribute, $value] = $optionsById[$optionId];
+            // A text box's value is only its hint text ("Mention here"), not a choice; older bags
+            // sent it, and its "available only with" links then refused orders that chose "No"
+            if ($attribute->type === 'text') {
+                continue;
+            }
             $perAttribute[$attribute->id][] = $value->id;
             if ($attribute->type !== 'checkbox' && count($perAttribute[$attribute->id]) > 1) {
                 return "Only one \"{$attribute->name}\" can be chosen for \"{$product->title}\".";
