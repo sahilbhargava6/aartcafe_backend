@@ -9,6 +9,7 @@ use App\Support\MediaStorage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 
 class ProductController extends Controller
@@ -169,8 +170,10 @@ class ProductController extends Controller
             'attributes.*.values.*.links.*.value' => 'nullable|string|max:255',
         ]);
 
+        $this->checkSalePrice($validated);
         if (empty($validated['slug'])) {
-            $validated['slug'] = Str::slug($validated['title']);
+            // A second product with the same name gets its own page address (name-2, name-3…)
+            $validated['slug'] = $this->uniqueSlug(Str::slug($validated['title']));
         }
 
         $categoryIds = $request->input('category_ids', []);
@@ -203,6 +206,35 @@ class ProductController extends Controller
         }
 
         return response()->json($product->load(['category', 'categories', 'attributes.values.links.attribute']), 201);
+    }
+
+    /** A page address (slug) no other product uses: the name's slug, or name-2, name-3… */
+    private function uniqueSlug(string $base, ?int $ignoreId = null): string
+    {
+        $base = $base !== '' ? $base : 'product';
+        $slug = $base;
+        for ($n = 2; Product::where('slug', $slug)->when($ignoreId, fn ($q) => $q->whereKeyNot($ignoreId))->exists(); $n++) {
+            $slug = "{$base}-{$n}";
+        }
+        return $slug;
+    }
+
+    /**
+     * A sale price has to be lower than the normal price, or the shop would charge more than the
+     * "original" price. Only checked when a price is being changed, so other edits always save.
+     */
+    private function checkSalePrice(array $data, ?Product $product = null): void
+    {
+        if (!array_key_exists('base_price', $data) && !array_key_exists('discount_price', $data)) {
+            return;
+        }
+        $base = array_key_exists('base_price', $data) ? $data['base_price'] : $product?->base_price;
+        $sale = array_key_exists('discount_price', $data) ? $data['discount_price'] : $product?->discount_price;
+        if ($sale !== null && (float) $sale > 0 && $base !== null && (float) $sale >= (float) $base) {
+            throw ValidationException::withMessages([
+                'discount_price' => 'The sale price must be lower than the normal price. Leave it empty if there is no discount.',
+            ]);
+        }
     }
 
     /**
@@ -267,6 +299,8 @@ class ProductController extends Controller
             'attributes.*.values.*.links.*.attribute' => 'nullable|string|max:255',
             'attributes.*.values.*.links.*.value' => 'nullable|string|max:255',
         ]);
+
+        $this->checkSalePrice($validated, $product);
 
         $categoryIds = $request->input('category_ids', null);
         if (is_array($categoryIds)) {

@@ -12,12 +12,14 @@ class AuthController extends Controller
 {
     public function login(Request $request)
     {
+        // Phones often capitalise the first letter or add a space after the email
+        $request->merge(['email' => mb_strtolower(trim((string) $request->input('email')))]);
         $request->validate([
             'email' => 'required|email',
             'password' => 'required',
         ]);
 
-        $user = User::where('email', $request->email)->first();
+        $user = User::whereRaw('LOWER(email) = ?', [$request->email])->first();
 
         if (! $user || ! Hash::check($request->password, $user->password)) {
             throw ValidationException::withMessages([

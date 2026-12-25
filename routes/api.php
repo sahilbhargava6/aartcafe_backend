@@ -15,7 +15,8 @@ use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\AuthController;
 
 // ── Authentication ──
-Route::post('/login', [AuthController::class, 'login']);
+// At most 10 sign-in attempts a minute from one connection, so passwords can't be guessed at speed
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 
 // ── Public Order Submission & Tracking ──
 Route::post('/orders', [OrderController::class, 'store']);

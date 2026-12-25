@@ -40,6 +40,18 @@ class OrderController extends Controller
             'custom_request'       => 'nullable|string|max:2000',
         ]);
 
+        // A number the shop can call or WhatsApp: 10 digits for India (+91 / a leading 0 allowed,
+        // spaces and dashes ignored), or 8–15 digits for a number written with another country code
+        $digits = preg_replace('/\D/', '', $validated['customer_phone']);
+        $foreign = str_starts_with(trim($validated['customer_phone']), '+') && !str_starts_with($digits, '91');
+        if (!$foreign) {
+            if (strlen($digits) === 12 && str_starts_with($digits, '91')) $digits = substr($digits, 2);
+            elseif (strlen($digits) === 11 && str_starts_with($digits, '0')) $digits = substr($digits, 1);
+        }
+        if ($foreign ? (strlen($digits) < 8 || strlen($digits) > 15) : strlen($digits) !== 10) {
+            throw ValidationException::withMessages(['customer_phone' => 'Please enter your 10-digit mobile number, e.g. 98100 12345.']);
+        }
+
         // Prices, titles and the total are always computed here from the database;
         // anything price-related sent by the browser is ignored.
         $items = [];
@@ -122,7 +134,10 @@ class OrderController extends Controller
             ? Product::with('attributes.values.links')->where('is_active', true)->find($productId)
             : null;
         if (!$product) {
-            return 'Some items in your bag are no longer available. Please remove them and try again.';
+            $title = $productId ? Product::whereKey($productId)->value('title') : null;
+            return $title
+                ? "\"{$title}\" is no longer available. Please remove it from your bag and try again."
+                : 'Some items in your bag are no longer available. Please remove them and try again.';
         }
 
         $unitPrice = (float) ($product->discount_price > 0 ? $product->discount_price : $product->base_price);
